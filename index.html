@@ -1,0 +1,1797 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>筋トレ記録</title>
+
+<link rel="manifest" href="./manifest.json" />
+<meta name="theme-color" content="#0A0A0A" />
+
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="筋トレ記録" />
+<link rel="apple-touch-icon" href="./icon-180.png" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<style>
+  html, body { margin: 0; padding: 0; background: #0A0A0A; }
+  * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  input { font-family: inherit; }
+  ::selection { background: #E8352B; color: #fff; }
+  @keyframes timerPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes timerFlash { 0%, 100% { background-color: #0A0A0A; } 50% { background-color: rgba(232,53,43,0.28); } }
+  .timer-alert-text { animation: timerPulse 0.7s ease-in-out infinite; }
+  .timer-alert-box { animation: timerFlash 0.7s ease-in-out infinite; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel" data-type="module">
+const { useState, useEffect, useCallback, useMemo } = React;
+const ENTRIES_KEY = "workout-entries";
+const ACCENT = "#E8352B";
+
+const CATEGORIES = [
+  {
+    key: "chest", label: "胸",
+    exercises: [
+      "ベンチプレス", "ダンベルベンチプレス", "ダンベルフライ", "インクラインベンチプレス",
+      "デクラインベンチプレス", "インクラインダンベルフライ", "プッシュアップ",
+      "ケーブルクロスオーバー", "チェストプレスマシン", "ペックフライマシン", "ディップス(大胸筋)",
+    ],
+  },
+  {
+    key: "back", label: "背中",
+    exercises: [
+      "デッドリフト", "懸垂", "ベントオーバーロウ", "ラットプルダウン", "シーテッドローイング",
+      "ダンベルローイング(片腕)", "Tバーロウ", "プルオーバー", "バックエクステンション",
+      "フェイスプル", "シュラッグ", "インバーテッドロウ",
+    ],
+  },
+  {
+    key: "shoulders", label: "肩",
+    exercises: [
+      "オーバーヘッドプレス(バーベル)", "ダンベルショルダープレス", "サイドレイズ", "フロントレイズ",
+      "リアレイズ", "アーノルドプレス", "アップライトロウ", "ケーブルサイドレイズ",
+      "マシンショルダープレス", "バーベルハイプル", "パイクプッシュアップ",
+    ],
+  },
+  {
+    key: "arms", label: "腕",
+    exercises: [
+      "バーベルカール", "ダンベルカール", "ハンマーカール", "インクラインカール",
+      "コンセントレーションカール", "プレスダウン", "ライイングトライセプスエクステンション",
+      "オーバーヘッドトライセプスエクステンション", "ナローグリッププッシュアップ",
+      "ディップス(三頭筋)", "リストカール", "リバースリストカール",
+    ],
+  },
+  {
+    key: "legs", label: "脚",
+    exercises: [
+      "バーベルスクワット", "レッグプレス", "ランジ", "レッグカール", "レッグエクステンション",
+      "ルーマニアンデッドリフト", "ゴブレットスクワット", "カーフレイズ",
+      "ブルガリアンスプリットスクワット", "ハックスクワット", "スティッフレッグドデッドリフト",
+      "ステップアップ",
+    ],
+  },
+  {
+    key: "abs", label: "腹筋・体幹",
+    exercises: [
+      "クランチ", "レッグレイズ", "プランク", "サイドプランク", "ロシアンツイスト",
+      "アブホイール(アブスライダー)", "ケーブルクランチ", "ハンギングレッグレイズ",
+      "ドラゴンフラッグ", "バードドッグ", "デッドバグ",
+    ],
+  },
+  {
+    key: "glutes", label: "臀部",
+    exercises: [
+      "ヒップスラスト", "グルートブリッジ", "バーベルスクワット(ワイドスタンス)",
+      "ケーブルキックバック", "ドンキーキック", "サイドライングクラム", "スモウデッドリフト",
+      "ヒップアブダクション(マシン)", "グルートキックバック(マシン)", "シングルレッグデッドリフト",
+    ],
+  },
+];
+
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function dateStrOffset(offsetDays) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatDateLabel(dateStr) {
+  const d = new Date(dateStr + "T00:00:00");
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function TrophyIcon({ size = 16 }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none"
+      style={{ display: "inline-block", verticalAlign: "-3px", flexShrink: 0 }}
+      aria-hidden="true"
+    >
+      <path d="M6 4h12v4.2c0 3.5-2.7 6.3-6 6.3s-6-2.8-6-6.3V4z" fill={ACCENT} />
+      <path d="M6 5H3.6C3.6 7.5 5 9.3 6.8 9.7" stroke={ACCENT} strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      <path d="M18 5h2.4c0 2.5-1.4 4.3-3.2 4.7" stroke={ACCENT} strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      <rect x="11" y="14" width="2" height="3.4" fill={ACCENT} />
+      <path d="M8 19.4c0-.8 1.8-1.4 4-1.4s4 .6 4 1.4v.6H8v-.6z" fill={ACCENT} />
+    </svg>
+  );
+}
+
+function RestTimer() {
+  const PRESETS = [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240, 270, 300];
+  const [duration, setDuration] = useState(90);
+  const [remaining, setRemaining] = useState(90);
+  const [running, setRunning] = useState(false);
+  const [justFinished, setJustFinished] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    if (remaining <= 0) {
+      setRunning(false);
+      setJustFinished(true);
+      if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 250]);
+      return;
+    }
+    const t = setTimeout(() => setRemaining((r) => r - 1), 1000);
+    return () => clearTimeout(t);
+  }, [running, remaining]);
+
+  function selectDuration(sec) {
+    setDuration(sec);
+    setRemaining(sec);
+    setRunning(false);
+    setJustFinished(false);
+  }
+
+  function toggle() {
+    setJustFinished(false);
+    if (remaining <= 0) {
+      setRemaining(duration);
+      setRunning(true);
+    } else {
+      setRunning((r) => !r);
+    }
+  }
+
+  function reset() {
+    setRunning(false);
+    setJustFinished(false);
+    setRemaining(duration);
+  }
+
+  function labelFor(sec) {
+    if (sec < 60) return `${sec}秒`;
+    return sec % 60 === 0 ? `${sec / 60}分` : `${Math.floor(sec / 60)}分${sec % 60}秒`;
+  }
+
+  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const ss = String(remaining % 60).padStart(2, "0");
+  const pct = duration > 0 ? (remaining / duration) * 100 : 0;
+
+  return (
+    <div
+      className={justFinished ? "timer-alert-box" : ""}
+      style={{
+        background: "#0A0A0A", border: justFinished ? `2px solid ${ACCENT}` : running ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+        borderRadius: 14, padding: "16px 16px 14px", marginBottom: 14,
+      }}
+    >
+      <p style={{
+        fontSize: 11, fontWeight: 700, margin: "0 0 12px", color: justFinished ? ACCENT : "#8F8F8F",
+        fontFamily: "'Oswald', sans-serif", textTransform: "uppercase", letterSpacing: "0.06em", textAlign: "center",
+      }}>
+        {justFinished ? "🔔 休憩終了！次のセットへ" : "休憩タイマー"}
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 14 }}>
+        <span
+          className={justFinished ? "timer-alert-text" : ""}
+          style={{
+            fontSize: 44, fontWeight: 700, color: justFinished ? ACCENT : "#F5F5F5",
+            fontFamily: "'Oswald', sans-serif", lineHeight: 1, letterSpacing: "0.02em",
+          }}
+        >
+          {mm}:{ss}
+        </span>
+        <div style={{ width: "100%", height: 6, background: "#1E1E1E", borderRadius: 999, overflow: "hidden", marginTop: 12 }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: ACCENT, borderRadius: 999, transition: "width 1s linear" }} />
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4, marginBottom: 14 }}>
+        {PRESETS.map((sec) => (
+          <button
+            key={sec}
+            onClick={() => selectDuration(sec)}
+            style={{
+              flexShrink: 0, fontSize: 11, padding: "5px 11px", borderRadius: 999,
+              border: duration === sec ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+              background: duration === sec ? "rgba(232,53,43,0.14)" : "transparent",
+              color: duration === sec ? ACCENT : "#8F8F8F", fontWeight: 600, cursor: "pointer",
+            }}
+          >
+            {labelFor(sec)}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, justifyContent: "center", alignItems: "center" }}>
+        <button
+          onClick={toggle}
+          style={{
+            flex: 1, maxWidth: 220, padding: "12px 0", borderRadius: 10, border: "none",
+            background: ACCENT, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer",
+            fontFamily: "'Oswald', sans-serif", textTransform: "uppercase", letterSpacing: "0.03em",
+          }}
+        >
+          {running ? "一時停止" : remaining <= 0 ? "開始" : "再開"}
+        </button>
+        <button
+          onClick={reset}
+          style={{
+            padding: "12px 16px", borderRadius: 10, border: "1px solid #2B2B2B", background: "transparent",
+            color: "#8F8F8F", fontSize: 12, fontWeight: 600, cursor: "pointer",
+          }}
+        >
+          リセット
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const BODYWEIGHT_EXERCISES = new Set([
+  "プッシュアップ", "パイクプッシュアップ", "ナローグリッププッシュアップ",
+  "懸垂", "ディップス(大胸筋)", "ディップス(三頭筋)", "インバーテッドロウ",
+  "ランジ", "カーフレイズ", "ブルガリアンスプリットスクワット", "ステップアップ",
+  "クランチ", "レッグレイズ", "プランク", "サイドプランク", "ロシアンツイスト",
+  "バードドッグ", "デッドバグ", "ドラゴンフラッグ", "ハンギングレッグレイズ",
+  "グルートブリッジ", "ドンキーキック", "サイドライングクラム",
+]);
+
+function SetPicker({ exerciseName, entries, routineInfo, onCancel, onSkip, onSave }) {
+  const [sets, setSets] = useState([{ weight: "", reps: "", bodyweight: false }]);
+  const [error, setError] = useState("");
+  const supportsBodyweight = BODYWEIGHT_EXERCISES.has(exerciseName);
+
+  const lastEntry = useMemo(() => {
+    const past = entries
+      .filter((e) => e.exerciseName === exerciseName)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id > a.id ? 1 : -1)));
+    return past[0] || null;
+  }, [entries, exerciseName]);
+
+  function applyLastEntry() {
+    setSets(lastEntry.sets.map((s) => ({
+      weight: s.bodyweight ? "" : String(s.weight),
+      reps: String(s.reps),
+      bodyweight: !!s.bodyweight,
+    })));
+  }
+
+  function updateSet(idx, field, value) {
+    const next = sets.map((s, i) => (i === idx ? { ...s, [field]: value } : s));
+    setSets(next);
+  }
+
+  function toggleBodyweight(idx) {
+    const next = sets.map((s, i) => (i === idx ? { ...s, bodyweight: !s.bodyweight, weight: "" } : s));
+    setSets(next);
+  }
+
+  function addSetRow() {
+    setSets([...sets, { weight: "", reps: "", bodyweight: sets[sets.length - 1]?.bodyweight || false }]);
+  }
+
+  function removeSetRow(idx) {
+    setSets(sets.filter((_, i) => i !== idx));
+  }
+
+  function handleSave() {
+    const parsed = sets
+      .map((s) => ({
+        weight: s.bodyweight ? 0 : parseFloat(s.weight),
+        reps: parseInt(s.reps, 10),
+        bodyweight: !!s.bodyweight,
+      }))
+      .filter((s) => !isNaN(s.reps) && s.reps > 0 && (s.bodyweight || (!isNaN(s.weight) && s.weight > 0)));
+    if (parsed.length === 0) {
+      setError("重量(または自重)と回数を1セット以上入力してください");
+      return;
+    }
+    onSave(parsed);
+  }
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px", marginTop: 8 }}>
+      {routineInfo && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <span style={{ fontSize: 11, color: ACCENT, fontWeight: 700, background: "rgba(232,53,43,0.12)", border: `1px solid ${ACCENT}`, borderRadius: 999, padding: "3px 10px" }}>
+            {routineInfo.name} {routineInfo.index + 1}/{routineInfo.total}
+          </span>
+          {onSkip && (
+            <button onClick={onSkip} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 11, cursor: "pointer" }}>次の種目へスキップ</button>
+          )}
+        </div>
+      )}
+      <p style={{ fontSize: 15, fontWeight: 700, margin: "0 0 14px", color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+        {exerciseName}
+      </p>
+      <RestTimer />
+      {lastEntry && (
+        <button
+          onClick={applyLastEntry}
+          style={{
+            width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+            padding: "9px 0", borderRadius: 10, border: "1px solid #2B2B2B", background: "#0A0A0A",
+            color: "#C9C9C9", fontSize: 12, fontWeight: 600, cursor: "pointer", marginBottom: 12,
+          }}
+        >
+          <span style={{ color: ACCENT }}>↻</span> 前回と同じ内容を入力
+          <span style={{ color: "#5A5A5A" }}>
+            ({lastEntry.sets.map((s) => s.bodyweight ? "自重" : `${s.weight}kg`).join(" / ")})
+          </span>
+        </button>
+      )}
+      {sets.map((s, idx) => (
+        <div key={idx} style={{ background: "#0A0A0A", border: "1px solid #2B2B2B", borderRadius: 10, padding: "10px 10px 10px 12px", marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <span style={{ fontSize: 11, color: "#8F8F8F", fontWeight: 600 }}>{idx + 1}セット目</span>
+            {sets.length > 1 && (
+              <button onClick={() => removeSetRow(idx)} aria-label="このセットを削除" style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 16, cursor: "pointer", padding: "0 2px", lineHeight: 1 }}>×</button>
+            )}
+          </div>
+
+          {supportsBodyweight && (
+            <div style={{ display: "flex", borderRadius: 8, border: "1px solid #2B2B2B", overflow: "hidden", marginBottom: 8 }}>
+              <button
+                onClick={() => s.bodyweight && toggleBodyweight(idx)}
+                style={{
+                  flex: 1, padding: "7px 0", border: "none", cursor: "pointer",
+                  background: s.bodyweight ? "transparent" : ACCENT,
+                  color: s.bodyweight ? "#8F8F8F" : "#fff",
+                  fontSize: 12, fontWeight: 700, fontFamily: "'Oswald', sans-serif",
+                }}
+              >
+                重量
+              </button>
+              <button
+                onClick={() => !s.bodyweight && toggleBodyweight(idx)}
+                style={{
+                  flex: 1, padding: "7px 0", border: "none", cursor: "pointer",
+                  background: s.bodyweight ? ACCENT : "transparent",
+                  color: s.bodyweight ? "#fff" : "#8F8F8F",
+                  fontSize: 12, fontWeight: 700, fontFamily: "'Oswald', sans-serif",
+                }}
+              >
+                自重
+              </button>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 8 }}>
+            {!s.bodyweight && (
+              <input
+                type="number" inputMode="decimal" placeholder="重量kg" value={s.weight}
+                onChange={(e) => updateSet(idx, "weight", e.target.value)}
+                style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#161616", color: "#F5F5F5", fontSize: 13 }}
+              />
+            )}
+            <input
+              type="number" inputMode="numeric" placeholder="回数" value={s.reps}
+              onChange={(e) => updateSet(idx, "reps", e.target.value)}
+              style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#161616", color: "#F5F5F5", fontSize: 13 }}
+            />
+          </div>
+        </div>
+      ))}
+      <button
+        onClick={addSetRow}
+        style={{ fontSize: 12, color: ACCENT, background: "transparent", border: "1px dashed #5A2A28", borderRadius: 8, padding: "7px 0", width: "100%", cursor: "pointer", marginBottom: 12, fontWeight: 600 }}
+      >
+        + セットを追加
+      </button>
+      {error && <p style={{ color: ACCENT, fontSize: 12, margin: "0 0 10px" }}>{error}</p>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={onCancel} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "1px solid #2B2B2B", background: "transparent", color: "#8F8F8F", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+          キャンセル
+        </button>
+        <button onClick={handleSave} style={{ flex: 1, padding: "11px 0", borderRadius: 10, border: "none", background: ACCENT, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>
+          記録する
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ExercisePicker({ onSelect, onClose }) {
+  const [activeCategory, setActiveCategory] = useState(CATEGORIES[0].key);
+  const category = CATEGORIES.find((c) => c.key === activeCategory);
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px", marginTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>種目を選ぶ</p>
+        <button onClick={onClose} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 13, cursor: "pointer" }}>閉じる</button>
+      </div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 14, overflowX: "auto" }}>
+        {CATEGORIES.map((c) => (
+          <button
+            key={c.key}
+            onClick={() => setActiveCategory(c.key)}
+            style={{
+              flexShrink: 0, fontSize: 12, padding: "6px 14px", borderRadius: 999,
+              border: activeCategory === c.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+              background: activeCategory === c.key ? "rgba(232,53,43,0.12)" : "transparent",
+              color: activeCategory === c.key ? ACCENT : "#8F8F8F",
+              fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 280, overflowY: "auto", paddingRight: 2 }}>
+        {category.exercises.map((ex) => (
+          <button
+            key={ex}
+            onClick={() => onSelect(ex, category.key)}
+            style={{
+              padding: "11px 12px", borderRadius: 10, border: "1px solid #2B2B2B", background: "#0A0A0A",
+              color: "#F5F5F5", fontSize: 13, fontWeight: 500, cursor: "pointer", textAlign: "left",
+            }}
+          >
+            {ex}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function estimated1RM(weight, reps) {
+  return weight * (1 + reps / 30);
+}
+
+function ProgressChart({ entries }) {
+  const exerciseNames = useMemo(() => {
+    const set = new Set(entries.map((e) => e.exerciseName));
+    return Array.from(set);
+  }, [entries]);
+  const [selected, setSelected] = useState(null);
+  const [page, setPage] = useState(0);
+  const [metric, setMetric] = useState("actual"); // actual | estimated1rm
+
+  useEffect(() => {
+    if (selected && !exerciseNames.includes(selected)) setSelected(null);
+  }, [exerciseNames]);
+
+  if (exerciseNames.length === 0) {
+    return <p style={{ fontSize: 13, color: "#8F8F8F" }}>記録が増えると、種目ごとの重量推移がここに表示されます。</p>;
+  }
+
+  if (!selected) {
+    return (
+      <div>
+        <p style={{ fontSize: 13, fontWeight: 600, margin: "0 0 12px", color: "#F5F5F5" }}>推移を見る種目を選んでください</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 320, overflowY: "auto", paddingRight: 2 }}>
+          {exerciseNames.map((name) => (
+            <button
+              key={name}
+              onClick={() => { setSelected(name); setPage(0); }}
+              style={{
+                padding: "11px 12px", borderRadius: 10, border: "1px solid #2B2B2B", background: "#0A0A0A",
+                color: "#F5F5F5", fontSize: 13, fontWeight: 500, cursor: "pointer", textAlign: "left",
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const pageSize = 8;
+  const allSessions = entries
+    .filter((e) => e.exerciseName === selected)
+    .map((e) => {
+      const weightedSets = e.sets.filter((s) => !s.bodyweight);
+      const hasBodyweightSet = e.sets.some((s) => s.bodyweight);
+      if (weightedSets.length > 0) {
+        const value = metric === "estimated1rm"
+          ? Math.max(...weightedSets.map((s) => estimated1RM(s.weight, s.reps)))
+          : Math.max(...weightedSets.map((s) => s.weight));
+        return { date: e.date, topWeight: Math.round(value * 10) / 10, isBodyweight: false };
+      }
+      if (hasBodyweightSet) {
+        return { date: e.date, topWeight: 0, isBodyweight: true };
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+
+  const maxPage = Math.max(0, Math.ceil(allSessions.length / pageSize) - 1);
+  const end = allSessions.length - pageSize * page;
+  const start = Math.max(0, end - pageSize);
+  const sessions = allSessions.slice(start, end);
+
+  const width = 320;
+  const height = 130;
+  const padX = 10;
+  const padY = 16;
+  const weights = sessions.map((s) => s.topWeight);
+  const maxW = weights.length ? Math.max(...weights) : 0;
+  const minW = weights.length ? Math.min(0, ...weights) : 0;
+  const range = maxW - minW || 10;
+  const stepX = sessions.length > 1 ? (width - padX * 2) / (sessions.length - 1) : 0;
+
+  const points = sessions.map((s, i) => {
+    const x = padX + i * stepX;
+    const y = padY + (1 - (s.topWeight - minW) / range) * (height - padY * 2);
+    return { x, y, w: s.topWeight, isBodyweight: s.isBodyweight };
+  });
+  const pathD = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const latest = sessions[sessions.length - 1];
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>{selected}</p>
+        <button onClick={() => setSelected(null)} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 12, cursor: "pointer" }}>種目を変更</button>
+      </div>
+
+      <div style={{ display: "flex", borderRadius: 8, border: "1px solid #2B2B2B", overflow: "hidden", marginBottom: 12 }}>
+        <button
+          onClick={() => setMetric("actual")}
+          style={{
+            flex: 1, padding: "7px 0", border: "none", cursor: "pointer",
+            background: metric === "actual" ? ACCENT : "transparent",
+            color: metric === "actual" ? "#fff" : "#8F8F8F",
+            fontSize: 11, fontWeight: 700, fontFamily: "'Oswald', sans-serif",
+          }}
+        >
+          実測トップ重量
+        </button>
+        <button
+          onClick={() => setMetric("estimated1rm")}
+          style={{
+            flex: 1, padding: "7px 0", border: "none", cursor: "pointer",
+            background: metric === "estimated1rm" ? ACCENT : "transparent",
+            color: metric === "estimated1rm" ? "#fff" : "#8F8F8F",
+            fontSize: 11, fontWeight: 700, fontFamily: "'Oswald', sans-serif",
+          }}
+        >
+          推定1RM
+        </button>
+      </div>
+
+      {allSessions.length === 0 ? (
+        <p style={{ fontSize: 13, color: "#8F8F8F" }}>この種目の重量記録がまだありません。</p>
+      ) : (
+        <>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <button
+              onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
+              disabled={page >= maxPage}
+              aria-label="過去のセッション"
+              style={{ background: "transparent", border: "1px solid #2B2B2B", color: page >= maxPage ? "#3A3A3A" : "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: page >= maxPage ? "default" : "pointer" }}
+            >
+              ‹
+            </button>
+            <span style={{ fontSize: 11, color: "#5A5A5A" }}>
+              {sessions.length > 0 ? `${formatDateLabel(sessions[0].date)} 〜 ${formatDateLabel(sessions[sessions.length - 1].date)}` : ""}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+              aria-label="最近のセッション"
+              style={{ background: "transparent", border: "1px solid #2B2B2B", color: page === 0 ? "#3A3A3A" : "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: page === 0 ? "default" : "pointer" }}
+            >
+              ›
+            </button>
+          </div>
+
+          <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${selected}の重量推移`}>
+            {pathD && <path d={pathD} fill="none" stroke={ACCENT} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+            {points.map((p, i) =>
+              p.isBodyweight ? (
+                <circle key={i} cx={p.x} cy={p.y} r="3.5" fill="#161616" stroke={ACCENT} strokeWidth="2" />
+              ) : (
+                <circle key={i} cx={p.x} cy={p.y} r="3" fill={ACCENT} />
+              )
+            )}
+          </svg>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#5A5A5A", marginTop: 2 }}>
+            <span>{formatDateLabel(sessions[0].date)}</span>
+            <span>{formatDateLabel(sessions[sessions.length - 1].date)}</span>
+          </div>
+          {sessions.some((s) => s.isBodyweight) && (
+            <p style={{ fontSize: 10, color: "#5A5A5A", marginTop: 6 }}>◎ 自重で行ったセッション</p>
+          )}
+          {latest && (
+            <p style={{ fontSize: 12, color: "#8F8F8F", marginTop: 8 }}>
+              直近の記録: <span style={{ color: "#F5F5F5", fontWeight: 700 }}>{latest.isBodyweight ? "自重" : `${latest.topWeight}kg`}</span>
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function CalendarView({ entries, onDeleteEntry }) {
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [selectedDate, setSelectedDate] = useState(todayStr());
+
+  const base = new Date();
+  base.setDate(1);
+  base.setMonth(base.getMonth() + monthOffset);
+  const year = base.getFullYear();
+  const month = base.getMonth();
+
+  const firstDow = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const dateKeys = useMemo(() => {
+    const map = {};
+    entries.forEach((e) => {
+      map[e.date] = (map[e.date] || 0) + 1;
+    });
+    return map;
+  }, [entries]);
+
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    cells.push(key);
+  }
+
+  const weekdayLabels = ["日", "月", "火", "水", "木", "金", "土"];
+  const selectedEntries = entries.filter((e) => e.date === selectedDate);
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <button onClick={() => setMonthOffset((m) => m - 1)} style={{ background: "transparent", border: "1px solid #2B2B2B", color: "#F5F5F5", borderRadius: 8, width: 30, height: 30, cursor: "pointer" }}>‹</button>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif" }}>{year}年{month + 1}月</p>
+        <button onClick={() => setMonthOffset((m) => m + 1)} style={{ background: "transparent", border: "1px solid #2B2B2B", color: "#F5F5F5", borderRadius: 8, width: 30, height: 30, cursor: "pointer" }}>›</button>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginBottom: 6 }}>
+        {weekdayLabels.map((w) => (
+          <div key={w} style={{ textAlign: "center", fontSize: 10, color: "#5A5A5A" }}>{w}</div>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginBottom: 16 }}>
+        {cells.map((key, i) => {
+          if (!key) return <div key={`empty-${i}`} />;
+          const has = !!dateKeys[key];
+          const isSelected = key === selectedDate;
+          const isToday = key === todayStr();
+          const dayNum = parseInt(key.slice(-2), 10);
+          return (
+            <button
+              key={key}
+              onClick={() => setSelectedDate(key)}
+              style={{
+                aspectRatio: "1", borderRadius: 8, border: isSelected ? `1px solid ${ACCENT}` : "1px solid transparent",
+                background: isSelected ? "rgba(232,53,43,0.15)" : has ? "#161616" : "transparent",
+                color: isToday ? ACCENT : "#F5F5F5", fontSize: 12, fontWeight: isToday ? 700 : 500,
+                cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2,
+              }}
+            >
+              <span>{dayNum}</span>
+              {has && <span style={{ width: 4, height: 4, borderRadius: "50%", background: ACCENT }} />}
+            </button>
+          );
+        })}
+      </div>
+
+      <p style={{ fontSize: 12, fontWeight: 700, margin: "0 0 10px", color: "#8F8F8F", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>
+        {selectedDate} の記録
+      </p>
+      {selectedEntries.length === 0 ? (
+        <p style={{ fontSize: 13, color: "#5A5A5A" }}>この日の記録はありません。</p>
+      ) : (
+        selectedEntries.map((e) => (
+          <div key={e.id} style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 14, padding: "14px 16px", marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>{e.exerciseName}</p>
+              <button onClick={() => onDeleteEntry(e.id)} style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 11, cursor: "pointer" }}>削除</button>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {e.sets.map((s, i) => (
+                <span key={i} style={{ fontSize: 12, background: "#0A0A0A", border: "1px solid #2B2B2B", borderRadius: 8, padding: "4px 9px", color: "#C9C9C9" }}>
+                  {s.bodyweight ? "自重" : `${s.weight}kg`} × {s.reps}回
+                </span>
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+const BODYWEIGHT_LOG_KEY = "workout-bodyweight-log";
+const ROUTINES_KEY = "workout-routines";
+const GOALS_KEY = "workout-goals";
+
+function BodyWeightTab({ log, onAdd, onDelete }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(0);
+
+  function handleAdd() {
+    setError("");
+    const w = parseFloat(value);
+    if (isNaN(w) || w <= 0) {
+      setError("体重を入力してください");
+      return;
+    }
+    onAdd(w);
+    setValue("");
+  }
+
+  const sorted = [...log].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const pageSize = 8;
+  const maxPage = Math.max(0, Math.ceil(sorted.length / pageSize) - 1);
+  const end = sorted.length - pageSize * page;
+  const start = Math.max(0, end - pageSize);
+  const windowed = sorted.slice(start, end);
+
+  const width = 320;
+  const height = 130;
+  const padX = 10;
+  const padY = 16;
+  const weights = windowed.map((s) => s.weight);
+  const maxW = weights.length ? Math.max(...weights) : 0;
+  const minW = weights.length ? Math.min(...weights) : 0;
+  const range = maxW - minW || 2;
+  const stepX = windowed.length > 1 ? (width - padX * 2) / (windowed.length - 1) : 0;
+  const points = windowed.map((s, i) => {
+    const x = padX + i * stepX;
+    const y = padY + (1 - (s.weight - minW) / range) * (height - padY * 2);
+    return { x, y };
+  });
+  const pathD = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const latest = sorted[sorted.length - 1];
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+      <p style={{ fontSize: 14, fontWeight: 700, margin: "0 0 12px", color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>体重を記録</p>
+      <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+        <input
+          type="number" inputMode="decimal" placeholder="体重kg" value={value}
+          onChange={(e) => setValue(e.target.value)}
+          style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#0A0A0A", color: "#F5F5F5", fontSize: 13 }}
+        />
+        <button
+          onClick={handleAdd}
+          style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: ACCENT, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}
+        >
+          記録
+        </button>
+      </div>
+      {error && <p style={{ color: ACCENT, fontSize: 12, margin: "0 0 8px" }}>{error}</p>}
+      <p style={{ fontSize: 11, color: "#5A5A5A", margin: "0 0 18px" }}>同じ日にもう一度記録すると、その日の値が上書きされます。</p>
+
+      {sorted.length === 0 ? (
+        <p style={{ fontSize: 13, color: "#8F8F8F" }}>記録が増えると、体重の推移がここに表示されます。</p>
+      ) : (
+        <>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <button
+              onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
+              disabled={page >= maxPage}
+              aria-label="過去の記録"
+              style={{ background: "transparent", border: "1px solid #2B2B2B", color: page >= maxPage ? "#3A3A3A" : "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: page >= maxPage ? "default" : "pointer" }}
+            >
+              ‹
+            </button>
+            <span style={{ fontSize: 11, color: "#5A5A5A" }}>
+              {windowed.length > 0 ? `${formatDateLabel(windowed[0].date)} 〜 ${formatDateLabel(windowed[windowed.length - 1].date)}` : ""}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+              aria-label="最近の記録"
+              style={{ background: "transparent", border: "1px solid #2B2B2B", color: page === 0 ? "#3A3A3A" : "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: page === 0 ? "default" : "pointer" }}
+            >
+              ›
+            </button>
+          </div>
+          <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="体重の推移グラフ">
+            {pathD && <path d={pathD} fill="none" stroke={ACCENT} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+            {points.map((p, i) => (
+              <circle key={i} cx={p.x} cy={p.y} r="3" fill={ACCENT} />
+            ))}
+          </svg>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#5A5A5A", marginTop: 2, marginBottom: 16 }}>
+            <span>{windowed.length ? formatDateLabel(windowed[0].date) : ""}</span>
+            <span>{windowed.length ? formatDateLabel(windowed[windowed.length - 1].date) : ""}</span>
+          </div>
+          {latest && (
+            <p style={{ fontSize: 12, color: "#8F8F8F", marginBottom: 16 }}>
+              直近の体重: <span style={{ color: "#F5F5F5", fontWeight: 700 }}>{latest.weight}kg</span>({formatDateLabel(latest.date)})
+            </p>
+          )}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {[...sorted].reverse().slice(0, 10).map((entry) => (
+              <div key={entry.date} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "#0A0A0A", border: "1px solid #2B2B2B", borderRadius: 8, padding: "7px 10px" }}>
+                <span style={{ fontSize: 12, color: "#C9C9C9" }}>{formatDateLabel(entry.date)}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 12, color: "#F5F5F5", fontWeight: 600 }}>{entry.weight}kg</span>
+                  <button onClick={() => onDelete(entry.date)} style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 11, cursor: "pointer" }}>削除</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FrequencyTab({ entries }) {
+  const [range, setRange] = useState("week");
+  const days = range === "week" ? 7 : 30;
+  const counts = computeCategoryCounts(entries, days);
+
+  const maxCount = Math.max(1, ...CATEGORIES.map((c) => counts[c.key]));
+  const sortedByCount = [...CATEGORIES].sort((a, b) => counts[a.key] - counts[b.key]);
+  const lowest = sortedByCount[0];
+  const hasAnyData = CATEGORIES.some((c) => counts[c.key] > 0);
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>部位別の頻度</p>
+        <div style={{ display: "flex", gap: 6 }}>
+          {[{ key: "week", label: "週間" }, { key: "month", label: "月間" }].map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => setRange(opt.key)}
+              style={{
+                fontSize: 11, padding: "4px 10px", borderRadius: 999,
+                border: range === opt.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+                background: range === opt.key ? "rgba(232,53,43,0.12)" : "transparent",
+                color: range === opt.key ? ACCENT : "#8F8F8F", fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!hasAnyData ? (
+        <p style={{ fontSize: 13, color: "#8F8F8F" }}>この期間の記録がまだありません。</p>
+      ) : (
+        <>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
+            {CATEGORIES.map((c) => {
+              const count = counts[c.key];
+              const pct = (count / maxCount) * 100;
+              return (
+                <div key={c.key}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                    <span style={{ fontSize: 12, color: "#C9C9C9" }}>{c.label}</span>
+                    <span style={{ fontSize: 12, color: "#8F8F8F" }}>{count}回</span>
+                  </div>
+                  <div style={{ height: 8, background: "#0A0A0A", borderRadius: 999, overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: `${pct}%`, background: count === 0 ? "#3A3A3A" : ACCENT, borderRadius: 999 }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {lowest && (
+            <p style={{ fontSize: 12, color: "#8F8F8F", background: "#0A0A0A", border: "1px solid #2B2B2B", borderRadius: 10, padding: "10px 12px" }}>
+              {range === "week" ? "直近1週間" : "直近1ヶ月"}は <span style={{ color: ACCENT, fontWeight: 700 }}>{lowest.label}</span> の頻度が低めです({counts[lowest.key]}回)。
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function computeCategoryCounts(entries, days) {
+  const cutoff = dateStrOffset(-(days - 1));
+  const counts = {};
+  CATEGORIES.forEach((c) => { counts[c.key] = 0; });
+  entries.forEach((e) => {
+    if (e.date >= cutoff && counts[e.category] !== undefined) {
+      counts[e.category] += 1;
+    }
+  });
+  return counts;
+}
+
+const BODY_REGIONS = [
+  { category: "shoulders", top: 16, left: 29, width: 15, height: 8 },
+  { category: "shoulders", top: 16, left: 56, width: 15, height: 8 },
+  { category: "back", top: 13.5, left: 42, width: 16, height: 6 },
+  { category: "chest", top: 18, left: 37, width: 26, height: 13 },
+  { category: "arms", top: 26, left: 21, width: 14, height: 28 },
+  { category: "arms", top: 26, left: 65, width: 14, height: 28 },
+  { category: "abs", top: 28, left: 40, width: 20, height: 16 },
+  { category: "glutes", top: 40, left: 38, width: 24, height: 10 },
+  { category: "legs", top: 48, left: 38, width: 12, height: 42 },
+  { category: "legs", top: 48, left: 50, width: 12, height: 42 },
+];
+
+function BodyMapTab({ entries }) {
+  const [range, setRange] = useState("week");
+  const days = range === "week" ? 7 : 30;
+  const counts = computeCategoryCounts(entries, days);
+  const maxCount = Math.max(1, ...CATEGORIES.map((c) => counts[c.key]));
+
+  function opacityFor(key) {
+    const count = counts[key];
+    if (count === 0) return 0;
+    return 0.28 + (count / maxCount) * 0.55;
+  }
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>部位図</p>
+        <div style={{ display: "flex", gap: 6 }}>
+          {[{ key: "week", label: "週間" }, { key: "month", label: "月間" }].map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => setRange(opt.key)}
+              style={{
+                fontSize: 11, padding: "4px 10px", borderRadius: 999,
+                border: range === opt.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+                background: range === opt.key ? "rgba(232,53,43,0.12)" : "transparent",
+                color: range === opt.key ? ACCENT : "#8F8F8F", fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ position: "relative", width: "100%", maxWidth: 280, margin: "0 auto 14px" }}>
+        <img src="./muscle-map.png" alt="全身の部位図" style={{ width: "100%", display: "block", filter: "grayscale(1) brightness(0.85)" }} />
+        {BODY_REGIONS.map((r, i) => (
+          <div
+            key={i}
+            style={{
+              position: "absolute", top: `${r.top}%`, left: `${r.left}%`,
+              width: `${r.width}%`, height: `${r.height}%`, borderRadius: "50%",
+              background: ACCENT, opacity: opacityFor(r.category),
+              filter: "blur(6px)", pointerEvents: "none",
+              transition: "opacity 0.3s ease",
+            }}
+          />
+        ))}
+      </div>
+
+      <p style={{ fontSize: 11, color: "#5A5A5A", textAlign: "center", marginBottom: 14 }}>
+        色が濃いほど、{range === "week" ? "直近1週間" : "直近1ヶ月"}によく鍛えている部位です(背中は前面から見える範囲での目安表示です)
+      </p>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+        {CATEGORIES.map((c) => (
+          <div key={c.key} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#8F8F8F" }}>
+            <span style={{
+              width: 10, height: 10, borderRadius: "50%",
+              background: ACCENT, opacity: counts[c.key] === 0 ? 0.15 : opacityFor(c.key),
+            }} />
+            {c.label}({counts[c.key]})
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function computeExerciseBests(entries) {
+  const bests = {};
+  entries.forEach((e) => {
+    const weightedSets = e.sets.filter((s) => !s.bodyweight);
+    if (weightedSets.length === 0) return;
+    const top = Math.max(...weightedSets.map((s) => s.weight));
+    if (!bests[e.exerciseName] || top > bests[e.exerciseName].weight) {
+      bests[e.exerciseName] = { weight: top, date: e.date };
+    }
+  });
+  return bests;
+}
+
+function PersonalRecords({ entries }) {
+  const [expanded, setExpanded] = useState(false);
+  const bests = computeExerciseBests(entries);
+  const list = Object.entries(bests).sort((a, b) => b[1].weight - a[1].weight);
+
+  if (list.length === 0) return null;
+  const visible = expanded ? list : list.slice(0, 4);
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "14px 16px", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <p style={{ fontSize: 12, fontWeight: 700, margin: 0, color: "#8F8F8F", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase", letterSpacing: "0.04em", display: "flex", alignItems: "center", gap: 6 }}>
+          <TrophyIcon size={14} /> 自分の最高記録
+        </p>
+        {list.length > 4 && (
+          <button onClick={() => setExpanded((v) => !v)} style={{ background: "transparent", border: "none", color: ACCENT, fontSize: 11, cursor: "pointer", fontWeight: 600 }}>
+            {expanded ? "閉じる" : `すべて見る(${list.length})`}
+          </button>
+        )}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {visible.map(([name, rec]) => (
+          <div key={name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 12, color: "#C9C9C9" }}>{name}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif" }}>{rec.weight}kg</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RoutineBuilder({ onSave, onCancel }) {
+  const [activeCategory, setActiveCategory] = useState(CATEGORIES[0].key);
+  const [selected, setSelected] = useState([]);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const category = CATEGORIES.find((c) => c.key === activeCategory);
+
+  function toggleExercise(ex, categoryKey) {
+    const exists = selected.some((s) => s.name === ex);
+    if (exists) {
+      setSelected(selected.filter((s) => s.name !== ex));
+    } else {
+      setSelected([...selected, { name: ex, category: categoryKey }]);
+    }
+  }
+
+  function handleSave() {
+    setError("");
+    if (!name.trim()) {
+      setError("メニュー名を入力してください");
+      return;
+    }
+    if (selected.length === 0) {
+      setError("種目を1つ以上選んでください");
+      return;
+    }
+    onSave({ name: name.trim(), exercises: selected });
+  }
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px", marginTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <p style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>メニューを作成</p>
+        <button onClick={onCancel} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 13, cursor: "pointer" }}>閉じる</button>
+      </div>
+
+      <input
+        type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="メニュー名(例: 胸の日)"
+        style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: "1px solid #2B2B2B", background: "#0A0A0A", color: "#F5F5F5", fontSize: 13, marginBottom: 12 }}
+      />
+
+      {selected.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+          {selected.map((s, i) => (
+            <span key={s.name} style={{ fontSize: 11, background: "rgba(232,53,43,0.12)", border: `1px solid ${ACCENT}`, color: ACCENT, borderRadius: 999, padding: "4px 10px" }}>
+              {i + 1}. {s.name}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 6, marginBottom: 14, overflowX: "auto" }}>
+        {CATEGORIES.map((c) => (
+          <button
+            key={c.key}
+            onClick={() => setActiveCategory(c.key)}
+            style={{
+              flexShrink: 0, fontSize: 12, padding: "6px 14px", borderRadius: 999,
+              border: activeCategory === c.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+              background: activeCategory === c.key ? "rgba(232,53,43,0.12)" : "transparent",
+              color: activeCategory === c.key ? ACCENT : "#8F8F8F",
+              fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto", paddingRight: 2, marginBottom: 14 }}>
+        {category.exercises.map((ex) => {
+          const isSelected = selected.some((s) => s.name === ex);
+          return (
+            <button
+              key={ex}
+              onClick={() => toggleExercise(ex, category.key)}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                padding: "11px 12px", borderRadius: 10,
+                border: isSelected ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+                background: isSelected ? "rgba(232,53,43,0.1)" : "#0A0A0A",
+                color: "#F5F5F5", fontSize: 13, fontWeight: 500, cursor: "pointer", textAlign: "left",
+              }}
+            >
+              {ex}
+              {isSelected && <span style={{ color: ACCENT, fontWeight: 700 }}>✓</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {error && <p style={{ color: ACCENT, fontSize: 12, margin: "0 0 10px" }}>{error}</p>}
+      <button
+        onClick={handleSave}
+        style={{
+          width: "100%", padding: "12px 0", borderRadius: 10, border: "none", background: ACCENT, color: "#fff",
+          fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+        }}
+      >
+        メニューを保存({selected.length}種目)
+      </button>
+    </div>
+  );
+}
+
+function MyRoutines({ routines, onStart, onCreateNew, onDelete }) {
+  if (routines.length === 0) {
+    return (
+      <button
+        onClick={onCreateNew}
+        style={{
+          width: "100%", padding: "12px 0", borderRadius: 12, border: "1px dashed #3A3A3A",
+          background: "transparent", color: "#8F8F8F", fontSize: 12, fontWeight: 700,
+          cursor: "pointer", marginBottom: 16, fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+        }}
+      >
+        + マイメニューを作成
+      </button>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <p style={{ fontSize: 12, fontWeight: 700, margin: 0, color: "#8F8F8F", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase", letterSpacing: "0.04em" }}>マイメニュー</p>
+        <button onClick={onCreateNew} style={{ background: "transparent", border: "none", color: ACCENT, fontSize: 11, cursor: "pointer", fontWeight: 600 }}>+ 新規作成</button>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {routines.map((r) => (
+          <div key={r.id} style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 12, padding: "12px 14px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif" }}>{r.name}</p>
+              <button onClick={() => onDelete(r.id)} style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 11, cursor: "pointer" }}>削除</button>
+            </div>
+            <p style={{ fontSize: 11, color: "#8F8F8F", margin: "0 0 10px" }}>{r.exercises.map((e) => e.name).join(" / ")}</p>
+            <button
+              onClick={() => onStart(r)}
+              style={{
+                width: "100%", padding: "9px 0", borderRadius: 8, border: "none", background: ACCENT, color: "#fff",
+                fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+              }}
+            >
+              このメニューを開始
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GoalCard({ exerciseName, best, goal, onSave, onDelete, onCancelNew }) {
+  const [editing, setEditing] = useState(!goal);
+  const [weight, setWeight] = useState(goal ? String(goal.weight) : "");
+  const [reps, setReps] = useState(goal ? String(goal.reps) : "");
+  const [error, setError] = useState("");
+
+  function handleSave() {
+    setError("");
+    const w = parseFloat(weight);
+    const r = parseInt(reps, 10);
+    if (isNaN(w) || w <= 0 || isNaN(r) || r <= 0) {
+      setError("目標重量と目標回数を入力してください");
+      return;
+    }
+    onSave(exerciseName, w, r);
+    setEditing(false);
+  }
+
+  const bestWeight = best ? best.weight : 0;
+  const pct = goal && goal.weight > 0 ? Math.min(100, Math.round((bestWeight / goal.weight) * 100)) : 0;
+  const achieved = goal && bestWeight >= goal.weight;
+
+  return (
+    <div style={{ background: "#0A0A0A", border: achieved ? `1px solid ${ACCENT}` : "1px solid #2B2B2B", borderRadius: 12, padding: "12px 14px", marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+        <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", display: "flex", alignItems: "center", gap: 6 }}>
+          {exerciseName} {achieved && <TrophyIcon size={14} />}
+        </p>
+        {goal && !editing && (
+          <div style={{ display: "flex", gap: 10 }}>
+            <button onClick={() => setEditing(true)} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 11, cursor: "pointer" }}>編集</button>
+            <button onClick={() => onDelete(exerciseName)} style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 11, cursor: "pointer" }}>削除</button>
+          </div>
+        )}
+      </div>
+
+      {!editing && goal ? (
+        <>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 11, color: "#8F8F8F" }}>現在: {bestWeight}kg / 目標: {goal.weight}kg × {goal.reps}回</span>
+            <span style={{ fontSize: 11, color: achieved ? ACCENT : "#8F8F8F", fontWeight: 700 }}>{pct}%</span>
+          </div>
+          <div style={{ height: 7, background: "#1E1E1E", borderRadius: 999, overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${pct}%`, background: ACCENT, borderRadius: 999, transition: "width 0.4s ease" }} />
+          </div>
+          <p style={{ fontSize: 10, color: "#5A5A5A", margin: "8px 0 0" }}>月間目標として設定中(いつでも変更できます)</p>
+        </>
+      ) : (
+        <div>
+          <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+            <input
+              type="number" inputMode="decimal" placeholder="目標重量kg" value={weight}
+              onChange={(e) => setWeight(e.target.value)}
+              style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#161616", color: "#F5F5F5", fontSize: 12 }}
+            />
+            <input
+              type="number" inputMode="numeric" placeholder="目標回数" value={reps}
+              onChange={(e) => setReps(e.target.value)}
+              style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#161616", color: "#F5F5F5", fontSize: 12 }}
+            />
+          </div>
+          {error && <p style={{ color: ACCENT, fontSize: 11, margin: "0 0 8px" }}>{error}</p>}
+          <div style={{ display: "flex", gap: 8 }}>
+            {(goal || onCancelNew) && (
+              <button
+                onClick={() => (goal ? setEditing(false) : onCancelNew && onCancelNew())}
+                style={{ flex: 1, padding: "8px 0", borderRadius: 8, border: "1px solid #2B2B2B", background: "transparent", color: "#8F8F8F", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+              >
+                キャンセル
+              </button>
+            )}
+            <button onClick={handleSave} style={{ flex: 1, padding: "8px 0", borderRadius: 8, border: "none", background: ACCENT, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>
+              目標を設定
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GoalsTab({ entries, goals, onSave, onDelete }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pendingExercise, setPendingExercise] = useState(null);
+  const [activeCategory, setActiveCategory] = useState(CATEGORIES[0].key);
+  const bests = computeExerciseBests(entries);
+  const goalExerciseNames = Object.keys(goals);
+  const category = CATEGORIES.find((c) => c.key === activeCategory);
+
+  return (
+    <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+      <p style={{ fontSize: 14, fontWeight: 700, margin: "0 0 14px", color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>種目別の目標</p>
+
+      {goalExerciseNames.length === 0 && !pickerOpen && !pendingExercise && (
+        <p style={{ fontSize: 13, color: "#8F8F8F", marginBottom: 14 }}>まだ目標が設定されていません。種目を選んで目標を設定してみましょう。</p>
+      )}
+
+      {goalExerciseNames.map((name) => (
+        <GoalCard key={name} exerciseName={name} best={bests[name]} goal={goals[name]} onSave={onSave} onDelete={onDelete} />
+      ))}
+
+      {pendingExercise && (
+        <GoalCard
+          exerciseName={pendingExercise}
+          best={bests[pendingExercise]}
+          goal={null}
+          onSave={(name, w, r) => { onSave(name, w, r); setPendingExercise(null); }}
+          onDelete={onDelete}
+          onCancelNew={() => setPendingExercise(null)}
+        />
+      )}
+
+      {pickerOpen ? (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <p style={{ fontSize: 12, fontWeight: 700, margin: 0, color: "#8F8F8F", textTransform: "uppercase" }}>種目を選ぶ</p>
+            <button onClick={() => setPickerOpen(false)} style={{ background: "transparent", border: "none", color: "#8F8F8F", fontSize: 12, cursor: "pointer" }}>閉じる</button>
+          </div>
+          <div style={{ display: "flex", gap: 6, marginBottom: 12, overflowX: "auto" }}>
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.key}
+                onClick={() => setActiveCategory(c.key)}
+                style={{
+                  flexShrink: 0, fontSize: 11, padding: "5px 12px", borderRadius: 999,
+                  border: activeCategory === c.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+                  background: activeCategory === c.key ? "rgba(232,53,43,0.12)" : "transparent",
+                  color: activeCategory === c.key ? ACCENT : "#8F8F8F", fontWeight: 700, cursor: "pointer",
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto" }}>
+            {category.exercises.filter((ex) => !goals[ex]).map((ex) => (
+              <button
+                key={ex}
+                onClick={() => { setPendingExercise(ex); setPickerOpen(false); }}
+                style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#0A0A0A", color: "#F5F5F5", fontSize: 12, cursor: "pointer", textAlign: "left" }}
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setPickerOpen(true)}
+          style={{
+            width: "100%", padding: "11px 0", borderRadius: 10, border: "1px dashed #3A3A3A",
+            background: "transparent", color: ACCENT, fontSize: 12, fontWeight: 700,
+            cursor: "pointer", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+          }}
+        >
+          + 目標を設定する種目を追加
+        </button>
+      )}
+    </div>
+  );
+}
+
+function computeEntryVolume(entry) {
+  return entry.sets
+    .filter((s) => !s.bodyweight)
+    .reduce((sum, s) => sum + s.weight * s.reps, 0);
+}
+
+function computeDailyVolumeSeries(entries, days, offset) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  today.setDate(today.getDate() - offset * days);
+  const byDate = {};
+  entries.forEach((e) => {
+    byDate[e.date] = (byDate[e.date] || 0) + computeEntryVolume(e);
+  });
+  const series = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    series.push({ date: key, label: `${d.getMonth() + 1}/${d.getDate()}`, volume: byDate[key] || 0 });
+  }
+  return series;
+}
+
+function AnalysisTab({ entries }) {
+  const [range, setRange] = useState("week");
+  const [offset, setOffset] = useState(0);
+  const days = range === "week" ? 7 : 30;
+  const series = computeDailyVolumeSeries(entries, days, offset);
+
+  const thisWeekStart = dateStrOffset(-6);
+  const lastWeekStart = dateStrOffset(-13);
+  const lastWeekEnd = dateStrOffset(-7);
+  const thisWeekVolume = entries.filter((e) => e.date >= thisWeekStart).reduce((s, e) => s + computeEntryVolume(e), 0);
+  const lastWeekVolume = entries.filter((e) => e.date >= lastWeekStart && e.date <= lastWeekEnd).reduce((s, e) => s + computeEntryVolume(e), 0);
+  const thisWeekDays = new Set(entries.filter((e) => e.date >= thisWeekStart).map((e) => e.date)).size;
+  const volumeChangePct = lastWeekVolume > 0 ? Math.round(((thisWeekVolume - lastWeekVolume) / lastWeekVolume) * 100) : null;
+
+  function changeRange(key) {
+    setRange(key);
+    setOffset(0);
+  }
+
+  const width = 320;
+  const height = 130;
+  const padX = 10;
+  const padY = 16;
+  const volumes = series.map((s) => s.volume);
+  const maxV = Math.max(1, ...volumes);
+  const stepX = series.length > 1 ? (width - padX * 2) / (series.length - 1) : 0;
+  const barW = Math.max(3, (width - padX * 2) / series.length - 3);
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+        <div style={{ flex: 1, background: "#161616", border: "1px solid #2B2B2B", borderRadius: 14, padding: "14px 14px" }}>
+          <p style={{ fontSize: 10, color: "#8F8F8F", margin: "0 0 4px", textTransform: "uppercase", fontFamily: "'Oswald', sans-serif" }}>今週の総重量</p>
+          <p style={{ fontSize: 20, fontWeight: 700, color: "#F5F5F5", margin: 0, fontFamily: "'Oswald', sans-serif" }}>{Math.round(thisWeekVolume).toLocaleString()}<span style={{ fontSize: 11, color: "#8F8F8F" }}>kg</span></p>
+          {volumeChangePct !== null && (
+            <p style={{ fontSize: 11, margin: "4px 0 0", color: volumeChangePct >= 0 ? "#6FBF7A" : ACCENT, fontWeight: 700 }}>
+              先週比 {volumeChangePct >= 0 ? "+" : ""}{volumeChangePct}%
+            </p>
+          )}
+        </div>
+        <div style={{ flex: 1, background: "#161616", border: "1px solid #2B2B2B", borderRadius: 14, padding: "14px 14px" }}>
+          <p style={{ fontSize: 10, color: "#8F8F8F", margin: "0 0 4px", textTransform: "uppercase", fontFamily: "'Oswald', sans-serif" }}>今週のトレ日数</p>
+          <p style={{ fontSize: 20, fontWeight: 700, color: "#F5F5F5", margin: 0, fontFamily: "'Oswald', sans-serif" }}>{thisWeekDays}<span style={{ fontSize: 11, color: "#8F8F8F" }}>日</span></p>
+          <p style={{ fontSize: 11, margin: "4px 0 0", color: "#5A5A5A" }}>先週: {Math.round(lastWeekVolume).toLocaleString()}kg</p>
+        </div>
+      </div>
+
+      <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <p style={{ fontSize: 13, fontWeight: 700, margin: 0, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>総重量の推移</p>
+          <div style={{ display: "flex", gap: 6 }}>
+            {[{ key: "week", label: "週間" }, { key: "month", label: "月間" }].map((opt) => (
+              <button
+                key={opt.key}
+                onClick={() => changeRange(opt.key)}
+                style={{
+                  fontSize: 11, padding: "4px 10px", borderRadius: 999,
+                  border: range === opt.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+                  background: range === opt.key ? "rgba(232,53,43,0.12)" : "transparent",
+                  color: range === opt.key ? ACCENT : "#8F8F8F", fontWeight: 600, cursor: "pointer",
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <button
+            onClick={() => setOffset((o) => o + 1)}
+            aria-label="前の期間"
+            style={{ background: "transparent", border: "1px solid #2B2B2B", color: "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: "pointer" }}
+          >
+            ‹
+          </button>
+          <span style={{ fontSize: 11, color: "#5A5A5A" }}>{series[0].label} 〜 {series[series.length - 1].label}</span>
+          <button
+            onClick={() => setOffset((o) => Math.max(0, o - 1))}
+            disabled={offset === 0}
+            aria-label="次の期間"
+            style={{ background: "transparent", border: "1px solid #2B2B2B", color: offset === 0 ? "#3A3A3A" : "#F5F5F5", borderRadius: 8, width: 28, height: 28, cursor: offset === 0 ? "default" : "pointer" }}
+          >
+            ›
+          </button>
+        </div>
+
+        <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="総重量の推移グラフ">
+          {series.map((s, i) => {
+            const x = padX + i * stepX - barW / 2;
+            const h = (s.volume / maxV) * (height - padY * 2);
+            const y = height - padY - h;
+            return <rect key={i} x={x} y={y} width={barW} height={h} rx="2" fill={s.volume > 0 ? ACCENT : "#1E1E1E"} />;
+          })}
+        </svg>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#5A5A5A", marginTop: 2 }}>
+          <span>{series[0].label}</span>
+          <span>{series[series.length - 1].label}</span>
+        </div>
+        <p style={{ fontSize: 11, color: "#5A5A5A", marginTop: 10 }}>総重量 = 重量 × 回数の合計(自重セットは含みません)</p>
+      </div>
+    </div>
+  );
+}
+
+function WorkoutTracker() {
+  const [entries, setEntries] = useState([]);
+  const [bodyWeightLog, setBodyWeightLog] = useState([]);
+  const [routines, setRoutines] = useState([]);
+  const [goals, setGoals] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [mode, setMode] = useState("idle"); // idle | picking | logging | routine_building
+  const [pendingExercise, setPendingExercise] = useState(null);
+  const [routineQueue, setRoutineQueue] = useState(null);
+  const [routineIndex, setRoutineIndex] = useState(0);
+  const [routineName, setRoutineName] = useState("");
+  const [tab, setTab] = useState("today"); // today | history | progress | bodyweight | frequency | bodymap | goals
+
+  const load = useCallback(() => {
+    setLoading(true);
+    try {
+      const raw = JSON.parse(localStorage.getItem(ENTRIES_KEY) || "[]");
+      setEntries(Array.isArray(raw) ? raw : []);
+      const bw = JSON.parse(localStorage.getItem(BODYWEIGHT_LOG_KEY) || "[]");
+      setBodyWeightLog(Array.isArray(bw) ? bw : []);
+      const rt = JSON.parse(localStorage.getItem(ROUTINES_KEY) || "[]");
+      setRoutines(Array.isArray(rt) ? rt : []);
+      const gl = JSON.parse(localStorage.getItem(GOALS_KEY) || "{}");
+      setGoals(gl && typeof gl === "object" ? gl : {});
+    } catch (e) {
+      setEntries([]);
+      setBodyWeightLog([]);
+      setRoutines([]);
+      setGoals({});
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  function handleAddBodyWeight(weight) {
+    const date = todayStr();
+    const next = [...bodyWeightLog.filter((e) => e.date !== date), { date, weight }];
+    localStorage.setItem(BODYWEIGHT_LOG_KEY, JSON.stringify(next));
+    setBodyWeightLog(next);
+  }
+
+  function handleDeleteBodyWeight(date) {
+    const next = bodyWeightLog.filter((e) => e.date !== date);
+    localStorage.setItem(BODYWEIGHT_LOG_KEY, JSON.stringify(next));
+    setBodyWeightLog(next);
+  }
+
+  function handleSaveRoutine(routine) {
+    const next = [...routines, { id: `${Date.now()}`, name: routine.name, exercises: routine.exercises }];
+    localStorage.setItem(ROUTINES_KEY, JSON.stringify(next));
+    setRoutines(next);
+    setMode("idle");
+  }
+
+  function handleDeleteRoutine(id) {
+    const next = routines.filter((r) => r.id !== id);
+    localStorage.setItem(ROUTINES_KEY, JSON.stringify(next));
+    setRoutines(next);
+  }
+
+  function startRoutine(routine) {
+    setRoutineQueue(routine.exercises);
+    setRoutineIndex(0);
+    setRoutineName(routine.name);
+    setPendingExercise(routine.exercises[0]);
+    setMode("logging");
+  }
+
+  function cancelRoutine() {
+    setRoutineQueue(null);
+    setRoutineIndex(0);
+    setPendingExercise(null);
+    setMode("idle");
+  }
+
+  function skipRoutineExercise() {
+    const nextIndex = routineIndex + 1;
+    if (routineQueue && nextIndex < routineQueue.length) {
+      setRoutineIndex(nextIndex);
+      setPendingExercise(routineQueue[nextIndex]);
+    } else {
+      cancelRoutine();
+    }
+  }
+
+  function handleSaveGoal(exerciseName, weight, reps) {
+    const next = { ...goals, [exerciseName]: { weight, reps, updatedAt: todayStr() } };
+    localStorage.setItem(GOALS_KEY, JSON.stringify(next));
+    setGoals(next);
+  }
+
+  function handleDeleteGoal(exerciseName) {
+    const next = { ...goals };
+    delete next[exerciseName];
+    localStorage.setItem(GOALS_KEY, JSON.stringify(next));
+    setGoals(next);
+  }
+
+  function persist(next) {
+    localStorage.setItem(ENTRIES_KEY, JSON.stringify(next));
+    setEntries(next);
+  }
+
+  function handleSelectExercise(name, category) {
+    setPendingExercise({ name, category });
+    setMode("logging");
+  }
+
+  function handleSaveSets(sets) {
+    const entry = {
+      id: `${Date.now()}`,
+      date: todayStr(),
+      exerciseName: pendingExercise.name,
+      category: pendingExercise.category,
+      sets,
+    };
+    persist([entry, ...entries]);
+
+    if (routineQueue) {
+      const nextIndex = routineIndex + 1;
+      if (nextIndex < routineQueue.length) {
+        setRoutineIndex(nextIndex);
+        setPendingExercise(routineQueue[nextIndex]);
+        return;
+      }
+      setRoutineQueue(null);
+      setRoutineIndex(0);
+    }
+    setMode("idle");
+    setPendingExercise(null);
+  }
+
+  function handleDeleteEntry(id) {
+    persist(entries.filter((e) => e.id !== id));
+  }
+
+  const todayEntries = entries.filter((e) => e.date === todayStr());
+
+  return (
+    <div style={{
+      fontFamily: "Inter, -apple-system, sans-serif", background: "#0A0A0A",
+      minHeight: "100vh", color: "#F5F5F5", padding: "calc(env(safe-area-inset-top) + 24px) 16px 48px",
+      maxWidth: 420, margin: "0 auto",
+    }}>
+      <h1 style={{ fontFamily: "'Oswald', sans-serif", fontWeight: 700, fontSize: 24, margin: "0 0 4px", textTransform: "uppercase", letterSpacing: "0.02em" }}>筋トレ記録</h1>
+      <p style={{ color: "#8F8F8F", fontSize: 13, margin: "0 0 18px" }}>
+        {loading ? "読み込み中..." : `今日は ${todayEntries.length} 種目トレーニング済み`}
+      </p>
+
+      <div style={{ display: "flex", gap: 6, marginBottom: 16, overflowX: "auto", paddingBottom: 2 }}>
+        {[
+          { key: "today", label: "今日" },
+          { key: "history", label: "履歴" },
+          { key: "progress", label: "推移" },
+          { key: "bodyweight", label: "体重" },
+          { key: "frequency", label: "頻度" },
+          { key: "bodymap", label: "部位図" },
+          { key: "goals", label: "目標" },
+          { key: "analysis", label: "分析" },
+        ].map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            style={{
+              flexShrink: 0, padding: "9px 14px", borderRadius: 10, fontSize: 12, fontWeight: 700,
+              border: tab === t.key ? `1px solid ${ACCENT}` : "1px solid #2B2B2B",
+              background: tab === t.key ? "rgba(232,53,43,0.12)" : "transparent",
+              color: tab === t.key ? ACCENT : "#8F8F8F", cursor: "pointer",
+              fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "today" && (
+        <>
+          {!loading && mode === "idle" && <PersonalRecords entries={entries} />}
+
+          {!loading && mode === "idle" && (
+            <MyRoutines
+              routines={routines}
+              onStart={startRoutine}
+              onCreateNew={() => setMode("routine_building")}
+              onDelete={handleDeleteRoutine}
+            />
+          )}
+
+          {!loading && todayEntries.length === 0 && mode === "idle" && (
+            <div style={{ textAlign: "center", padding: "24px 0", color: "#5A5A5A" }}>
+              <p style={{ fontSize: 13, margin: 0 }}>今日はまだ記録がありません</p>
+            </div>
+          )}
+
+          {!loading && todayEntries.map((e) => (
+            <div key={e.id} style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 14, padding: "14px 16px", marginBottom: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+                <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "#F5F5F5", fontFamily: "'Oswald', sans-serif", textTransform: "uppercase" }}>{e.exerciseName}</p>
+                <button onClick={() => handleDeleteEntry(e.id)} style={{ background: "transparent", border: "none", color: "#5A5A5A", fontSize: 11, cursor: "pointer" }}>削除</button>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {e.sets.map((s, i) => (
+                  <span key={i} style={{ fontSize: 12, background: "#0A0A0A", border: "1px solid #2B2B2B", borderRadius: 8, padding: "4px 9px", color: "#C9C9C9" }}>
+                    {s.bodyweight ? "自重" : `${s.weight}kg`} × {s.reps}回
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {mode === "idle" && (
+            <button
+              onClick={() => setMode("picking")}
+              style={{
+                width: "100%", padding: "13px 0", borderRadius: 12, border: "1px dashed #5A2A28",
+                background: "transparent", color: ACCENT, fontSize: 13, fontWeight: 700,
+                cursor: "pointer", marginTop: 8, fontFamily: "'Oswald', sans-serif", textTransform: "uppercase",
+              }}
+            >
+              + 種目を記録
+            </button>
+          )}
+
+          {mode === "picking" && (
+            <ExercisePicker onSelect={handleSelectExercise} onClose={() => setMode("idle")} />
+          )}
+
+          {mode === "routine_building" && (
+            <RoutineBuilder onSave={handleSaveRoutine} onCancel={() => setMode("idle")} />
+          )}
+
+          {mode === "logging" && pendingExercise && (
+            <SetPicker
+              key={`${pendingExercise.name}-${routineIndex}`}
+              exerciseName={pendingExercise.name}
+              entries={entries}
+              routineInfo={routineQueue ? { name: routineName, index: routineIndex, total: routineQueue.length } : null}
+              onSkip={routineQueue ? skipRoutineExercise : null}
+              onCancel={() => { routineQueue ? cancelRoutine() : (setMode("idle"), setPendingExercise(null)); }}
+              onSave={handleSaveSets}
+            />
+          )}
+        </>
+      )}
+
+      {tab === "history" && !loading && (
+        <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+          <CalendarView entries={entries} onDeleteEntry={handleDeleteEntry} />
+        </div>
+      )}
+
+      {tab === "progress" && !loading && (
+        <div style={{ background: "#161616", border: "1px solid #2B2B2B", borderRadius: 16, padding: "16px 18px" }}>
+          <ProgressChart entries={entries} />
+        </div>
+      )}
+
+      {tab === "bodyweight" && !loading && (
+        <BodyWeightTab log={bodyWeightLog} onAdd={handleAddBodyWeight} onDelete={handleDeleteBodyWeight} />
+      )}
+
+      {tab === "frequency" && !loading && (
+        <FrequencyTab entries={entries} />
+      )}
+
+      {tab === "bodymap" && !loading && (
+        <BodyMapTab entries={entries} />
+      )}
+
+      {tab === "goals" && !loading && (
+        <GoalsTab entries={entries} goals={goals} onSave={handleSaveGoal} onDelete={handleDeleteGoal} />
+      )}
+
+      {tab === "analysis" && !loading && (
+        <AnalysisTab entries={entries} />
+      )}
+
+      <p style={{ fontSize: 11, color: "#4E4E4E", marginTop: 24, textAlign: "center" }}>データはこの端末(ブラウザ)にのみ保存されます。</p>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<WorkoutTracker />);
+</script>
+
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./service-worker.js").catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
